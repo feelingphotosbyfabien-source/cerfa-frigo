@@ -140,6 +140,27 @@
       z-index: 100;
     }
     .bottom-bar button { flex: 1; max-width: 260px; }
+    .save-modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(17, 24, 39, 0.55);
+      z-index: 200;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .save-modal {
+      background: #fff;
+      border-radius: 12px;
+      max-width: 420px;
+      width: 100%;
+      padding: 18px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
+    }
+    .save-modal h3 { margin: 0 0 8px 0; font-size: 1.05rem; color: var(--primary-dark); }
+    .save-modal p { margin: 0 0 14px 0; font-size: 0.9rem; color: #374151; line-height: 1.45; }
+    .save-modal-actions { display: flex; flex-direction: column; gap: 8px; }
     .badge {
       display: inline-block;
       background: #e0e7ff;
@@ -459,6 +480,17 @@
     <button type="button" class="btn-primary" id="btnGenerate">📄 Générer PDF</button>
   </div>
 
+  <div id="saveFallbackModal" class="save-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="saveModalTitle">
+    <div class="save-modal">
+      <h3 id="saveModalTitle">Choix de dossier indisponible</h3>
+      <p id="saveModalText">Ce navigateur ne permet pas de choisir un dossier directement. Utilise le bouton Partager pour enregistrer le PDF dans Fichiers, Drive ou une autre appli.</p>
+      <div class="save-modal-actions">
+        <button type="button" class="btn-primary" id="btnModalShare">📤 Partager / Enregistrer le PDF</button>
+        <button type="button" class="btn-secondary" id="btnModalClose">Fermer</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     let pdfBytes = null;
     let html5QrCode = null;
@@ -752,13 +784,55 @@
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     }
 
+    let pendingSharePayload = null;
+
+    function openSaveFallbackModal(blob, fileName, reasonText) {
+      pendingSharePayload = { blob, fileName };
+      const textEl = document.getElementById('saveModalText');
+      if (textEl && reasonText) textEl.textContent = reasonText;
+      document.getElementById('saveFallbackModal').style.display = 'flex';
+    }
+
+    function closeSaveFallbackModal() {
+      document.getElementById('saveFallbackModal').style.display = 'none';
+      pendingSharePayload = null;
+    }
+
+    document.getElementById('btnModalClose').addEventListener('click', closeSaveFallbackModal);
+    document.getElementById('saveFallbackModal').addEventListener('click', (e) => {
+      if (e.target.id === 'saveFallbackModal') closeSaveFallbackModal();
+    });
+
+    document.getElementById('btnModalShare').addEventListener('click', async () => {
+      if (!pendingSharePayload) return;
+      const { blob, fileName } = pendingSharePayload;
+      const pdfFile = new File([blob], fileName, { type: 'application/pdf' });
+
+      if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+        try {
+          await navigator.share({
+            title: fileName,
+            files: [pdfFile]
+          });
+          closeSaveFallbackModal();
+          return;
+        } catch (shareErr) {
+          if (shareErr && shareErr.name === 'AbortError') return;
+        }
+      }
+
+      // Dernier recours uniquement si le partage de fichiers n'est pas supporté par l'appareil
+      downloadBlobStandard(blob, fileName);
+      closeSaveFallbackModal();
+    });
+
     document.getElementById('btnGenerate').addEventListener('click', async () => {
       try {
         const result = await buildCerfaPdfBlob();
         if (!result) return;
         const { blob, fileName } = result;
 
-        // Option 1 : boîte de dialogue "Enregistrer sous" (Chrome/Edge PC et Android compatibles)
+        // Option 1 : boîte de dialogue "Enregistrer sous" (uniquement si disponible et non bloquée)
         if (window.showSaveFilePicker) {
           try {
             const handle = await window.showSaveFilePicker({
@@ -775,11 +849,21 @@
             return;
           } catch (pickerErr) {
             if (pickerErr && pickerErr.name === 'AbortError') return;
+            openSaveFallbackModal(
+              blob,
+              fileName,
+              "Le choix de dossier a été bloqué ou n'est pas supporté ici. Utilise Partager pour enregistrer le PDF dans le dossier de ton choix."
+            );
+            return;
           }
         }
 
-        // Option 2 : téléchargement standard
-        downloadBlobStandard(blob, fileName);
+        // Remplacement du repli téléchargement silencieux par un bouton Partager clair
+        openSaveFallbackModal(
+          blob,
+          fileName,
+          "Ce navigateur ne permet pas de choisir un dossier directement. Appuie sur Partager pour enregistrer le PDF dans Fichiers, Drive ou une autre appli."
+        );
       } catch (err) {
         alert('Erreur lors de la génération du PDF : ' + err.message);
       }
