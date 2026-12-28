@@ -363,8 +363,12 @@
         </div>
         <div id="reader-container">
           <div id="reader"></div>
-          <div style="padding:6px; text-align:center; background:#111;">
-            <button type="button" class="btn-secondary" id="btnStopScan">Fermer la caméra</button>
+          <div id="scan-log" style="padding:8px; color:#fff; font-size:0.85rem; text-align:center; background:#1f2937;">
+            En attente d'un code-barres… (0 bouteille scannée)
+          </div>
+          <div style="padding:8px; display:flex; gap:8px; justify-content:center; background:#111;">
+            <button type="button" class="btn-secondary" id="btnClearScans">Vider la liste</button>
+            <button type="button" class="btn-primary" id="btnStopScan">Terminer / Fermer</button>
           </div>
         </div>
         <div class="hint">Astuce : sur smartphone, le scan caméra nécessite HTTPS (ex: hébergé gratuitement sur GitHub Pages). En local, tu peux utiliser un clavier-scanner Android.</div>
@@ -450,8 +454,9 @@
   </div>
 
   <div class="bottom-bar">
-    <button type="button" class="btn-secondary" id="btnCopyTrack">📋 Copier Trackdéchets</button>
-    <button type="button" class="btn-primary" id="btnGenerate">📄 Générer le CERFA PDF</button>
+    <button type="button" class="btn-secondary" id="btnCopyTrack">📋 Trackdéchets</button>
+    <button type="button" class="btn-success" id="btnEmail">✉️ Envoyer par mail</button>
+    <button type="button" class="btn-primary" id="btnGenerate">📄 Générer PDF</button>
   </div>
 
   <script>
@@ -555,22 +560,67 @@
       }
     })();
 
-    // 5. Scanner code-barres avec html5-qrcode
+    // 5. Scanner code-barres continu (multi-bouteilles) avec html5-qrcode
+    let lastCode = '';
+    let lastScanAt = 0;
+    const scannedCodes = new Set();
+
+    function syncScannedFromInput() {
+      scannedCodes.clear();
+      const raw = document.getElementById('11_Contenant_ID').value;
+      raw.split(',').map(s => s.trim()).filter(Boolean).forEach(c => scannedCodes.add(c));
+    }
+
+    function updateScanLog(message) {
+      const log = document.getElementById('scan-log');
+      if (!log) return;
+      log.textContent = message || `Bouteilles enregistrées : ${scannedCodes.size}`;
+    }
+
+    document.getElementById('btnClearScans').addEventListener('click', () => {
+      scannedCodes.clear();
+      lastCode = '';
+      lastScanAt = 0;
+      document.getElementById('11_Contenant_ID').value = '';
+      updateScanLog('Liste vidée (0 bouteille scannée)');
+    });
+
     document.getElementById('btnScan').addEventListener('click', async () => {
       const container = document.getElementById('reader-container');
       container.style.display = 'block';
+      syncScannedFromInput();
+      lastCode = '';
+      lastScanAt = 0;
+      updateScanLog(`En attente d'un code-barres… (${scannedCodes.size} bouteille(s))`);
+
       if (!html5QrCode) {
         html5QrCode = new Html5Qrcode('reader');
       }
+      if (html5QrCode.isScanning) return;
+
       try {
         await html5QrCode.start(
           { facingMode: 'environment' },
           { fps: 10, qrbox: { width: 250, height: 120 } },
           (decodedText) => {
+            const code = decodedText.trim();
+            const now = Date.now();
+            if (!code) return;
+            if (code === lastCode && now - lastScanAt < 1800) return;
+
+            lastCode = code;
+            lastScanAt = now;
+
             const input = document.getElementById('11_Contenant_ID');
-            // Si déjà un n° dedans, ajoute avec une virgule
-            input.value = input.value ? (input.value + ', ' + decodedText) : decodedText;
-            stopScanner();
+            if (scannedCodes.has(code)) {
+              updateScanLog(`Doublon ignoré : ${code} (${scannedCodes.size} bouteille(s))`);
+              return;
+            }
+
+            scannedCodes.add(code);
+            input.value = Array.from(scannedCodes).join(', ');
+            if (navigator.vibrate) navigator.vibrate(80);
+            updateScanLog(`Ajouté : ${code} — Total : ${scannedCodes.size} bouteille(s)`);
           },
           () => {}
         );
@@ -606,14 +656,13 @@
       });
     });
 
-    // 7. Génération du PDF CERFA 15497*04 rempli
-    document.getElementById('btnGenerate').addEventListener('click', async () => {
+    // 7. Génération du PDF CERFA 15497*04 rempli (fonction réutilisable)
+    async function buildCerfaPdfBlob() {
       if (!pdfBytes) {
         alert("Sélectionne d'abord ton fichier 15497.pdf en haut de la page.");
-        return;
+        return null;
       }
-      try {
-        const pdfDoc = await PDFLib.PDFDocument.load(pdfBytes);
+      const pdfDoc = await PDFLib.PDFDocument.load(pdfBytes);
         const form = pdfDoc.getForm();
 
         const setText = (name, value) => {
@@ -685,17 +734,101 @@
           firstPage.drawImage(imgDet, { x: 350, y: 42, width: 115, height: 34 });
         }
 
-        const outBytes = await pdfDoc.save();
-        const blob = new Blob([outBytes], { type: 'application/pdf' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        const num = document.getElementById('Fiche_no').value.trim() || 'rempli';
-        a.href = url;
-        a.download = `CERFA_15497_${num}.pdf`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      const outBytes = await pdfDoc.save();
+      const blob = new Blob([outBytes], { type: 'application/pdf' });
+      const num = (document.getElementById('Fiche_no').value.trim() || 'rempli').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const fileName = `CERFA_15497_${num}.pdf`;
+      return { blob, fileName };
+    }
+
+    function downloadBlobStandard(blob, fileName) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+
+    document.getElementById('btnGenerate').addEventListener('click', async () => {
+      try {
+        const result = await buildCerfaPdfBlob();
+        if (!result) return;
+        const { blob, fileName } = result;
+
+        // Option 1 : boîte de dialogue "Enregistrer sous" (Chrome/Edge PC et Android compatibles)
+        if (window.showSaveFilePicker) {
+          try {
+            const handle = await window.showSaveFilePicker({
+              suggestedName: fileName,
+              types: [{
+                description: 'Document PDF',
+                accept: { 'application/pdf': ['.pdf'] }
+              }]
+            });
+            const writable = await handle.createWritable();
+            await writable.write(blob);
+            await writable.close();
+            alert('✅ CERFA enregistré : ' + handle.name);
+            return;
+          } catch (pickerErr) {
+            if (pickerErr && pickerErr.name === 'AbortError') return;
+          }
+        }
+
+        // Option 2 : téléchargement standard
+        downloadBlobStandard(blob, fileName);
       } catch (err) {
         alert('Erreur lors de la génération du PDF : ' + err.message);
+      }
+    });
+
+    // 7b. Envoyer par mail (Partage natif PDF sur smartphone + repli mailto sur PC)
+    document.getElementById('btnEmail').addEventListener('click', async () => {
+      try {
+        const result = await buildCerfaPdfBlob();
+        if (!result) return;
+        const { blob, fileName } = result;
+
+        const ficheNo = document.getElementById('Fiche_no').value.trim() || 'N/A';
+        const fluide = document.getElementById('Equipement_Fluide').value.trim() || '';
+        const operateur = document.getElementById('Sign_Operateur_Nom').value.trim() || '';
+        const subject = `CERFA 15497*04 - Fiche ${ficheNo}`;
+        const bodyText = [
+          'Bonjour,',
+          '',
+          `Veuillez trouver ci-joint la fiche d'intervention CERFA 15497*04 (n° ${ficheNo}).`,
+          fluide ? `Fluide : R-${fluide}` : '',
+          '',
+          'Cordialement,',
+          operateur
+        ].filter((line, idx, arr) => line !== '' || arr[idx - 1] !== '').join('\n');
+
+        const pdfFile = new File([blob], fileName, { type: 'application/pdf' });
+
+        // Smartphone / navigateurs compatibles : partage natif avec pièce jointe PDF
+        if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+          try {
+            await navigator.share({
+              title: subject,
+              text: bodyText,
+              files: [pdfFile]
+            });
+            return;
+          } catch (shareErr) {
+            if (shareErr && shareErr.name === 'AbortError') return;
+            // Si erreur autre, on bascule sur le repli mailto
+          }
+        }
+
+        // Repli PC / navigateurs sans partage de fichiers : télécharge le PDF + ouvre le client mail
+        downloadBlobStandard(blob, fileName);
+        const mailtoUrl = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyText)}`;
+        window.location.href = mailtoUrl;
+      } catch (err) {
+        alert("Erreur lors de la préparation de l'e-mail : " + err.message);
       }
     });
 
