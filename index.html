@@ -158,7 +158,7 @@
       <h2>0. Modèle PDF vierge (15497.pdf)</h2>
       <input type="file" id="pdfFile" accept="application/pdf">
       <div id="pdfStatus" class="pdf-status">
-        Sélectionne ton fichier <strong>15497.pdf</strong> vierge (une seule fois par session).
+        Chargement automatique de <strong>15497.pdf</strong> en cours… (ou sélectionne-le une seule fois pour le mémoriser sur cet appareil).
       </div>
     </div>
 
@@ -476,15 +476,77 @@
     }
     document.querySelectorAll('.calc-charge, .calc-recup').forEach(el => el.addEventListener('input', updateTotals));
 
-    // 4. Chargement du PDF vierge
+    // 4. Chargement automatique du PDF vierge (fetch + cache IndexedDB)
+    const DB_NAME = 'cerfa_15497_db';
+    const STORE_NAME = 'templates';
+
+    function openTemplateDb() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => req.result.createObjectStore(STORE_NAME);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function saveTemplateToDb(buffer) {
+      try {
+        const db = await openTemplateDb();
+        const tx = db.transaction(STORE_NAME, 'readwrite');
+        tx.objectStore(STORE_NAME).put(buffer, '15497_vierge');
+      } catch (_) {}
+    }
+
+    async function loadTemplateFromDb() {
+      try {
+        const db = await openTemplateDb();
+        return new Promise((resolve) => {
+          const tx = db.transaction(STORE_NAME, 'readonly');
+          const req = tx.objectStore(STORE_NAME).get('15497_vierge');
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        });
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function setPdfReady(label) {
+      const status = document.getElementById('pdfStatus');
+      status.className = 'pdf-status ok';
+      status.textContent = '✅ ' + label;
+    }
+
     document.getElementById('pdfFile').addEventListener('change', async (e) => {
       const file = e.target.files[0];
       if (!file) return;
       pdfBytes = await file.arrayBuffer();
-      const status = document.getElementById('pdfStatus');
-      status.className = 'pdf-status ok';
-      status.textContent = '✅ Modèle chargé : ' + file.name + ' (prêt à générer)';
+      await saveTemplateToDb(pdfBytes.slice(0));
+      setPdfReady('Modèle enregistré : ' + file.name + ' (mémorisé pour les prochaines ouvertures)');
     });
+
+    (async function autoLoadPdfTemplate() {
+      try {
+        const res = await fetch('./15497.pdf', { cache: 'no-store' });
+        if (res.ok) {
+          pdfBytes = await res.arrayBuffer();
+          await saveTemplateToDb(pdfBytes.slice(0));
+          setPdfReady('Modèle chargé automatiquement : 15497.pdf');
+          return;
+        }
+      } catch (_) {
+        // Repli sur IndexedDB en mode hors ligne ou file://
+      }
+
+      const cached = await loadTemplateFromDb();
+      if (cached) {
+        pdfBytes = cached;
+        setPdfReady('Modèle restauré depuis le cache local (15497.pdf)');
+      } else {
+        const status = document.getElementById('pdfStatus');
+        status.textContent = 'Sélectionne ton fichier 15497.pdf une première fois (il sera mémorisé automatiquement).';
+      }
+    })();
 
     // 5. Scanner code-barres avec html5-qrcode
     document.getElementById('btnScan').addEventListener('click', async () => {
