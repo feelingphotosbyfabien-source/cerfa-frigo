@@ -4,6 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>CERFA 15497*04 – Remplissage &amp; Scan Bouteille</title>
+  <link rel="manifest" href="./manifest.json">
+  <meta name="theme-color" content="#1a56db">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="CERFA 15497">
+  <link rel="apple-touch-icon" href="./icon-192.png">
   <!-- pdf-lib pour remplir les champs AcroForm du PDF officiel -->
   <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <!-- html5-qrcode pour scanner le code-barres de la bouteille au smartphone -->
@@ -834,6 +840,11 @@
     initSignaturePad('sigOperateur', 'clearSigOp');
     initSignaturePad('sigDetenteur', 'clearSigDet');
 
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
   </script>
 </body>
 </html>
