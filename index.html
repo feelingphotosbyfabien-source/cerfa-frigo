@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>CERFA 15497*04 – Remplissage &amp; Scan Bouteille</title>
+  <!-- pdf-lib pour remplir les champs AcroForm du PDF officiel -->
+  <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
+  <!-- html5-qrcode pour scanner le code-barres de la bouteille au smartphone -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root {
+      --primary: #1a56db;
+      --primary-dark: #1e429f;
+      --success: #0e9f6e;
+      --bg: #f3f4f6;
+      --card: #ffffff;
+      --border: #d1d5db;
+      --text: #111827;
+      --muted: #6b7280;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 12px;
+      padding-bottom: 90px;
+    }
+    .container { max-width: 760px; margin: 0 auto; }
+    header {
+      background: var(--primary);
+      color: #fff;
+      padding: 16px;
+      border-radius: 10px;
+      margin-bottom: 14px;
+    }
+    header h1 { margin: 0 0 4px 0; font-size: 1.25rem; }
+    header p { margin: 0; font-size: 0.85rem; opacity: 0.9; }
+    .card {
+      background: var(--card);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+    }
+    .card h2 {
+      margin: 0 0 10px 0;
+      font-size: 1rem;
+      color: var(--primary-dark);
+      border-bottom: 1px solid #e5e7eb;
+      padding-bottom: 6px;
+    }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } }
+    label {
+      display: block;
+      font-size: 0.82rem;
+      font-weight: 600;
+      margin-bottom: 4px;
+      color: #374151;
+    }
+    input[type="text"], input[type="number"], input[type="date"], textarea, select {
+      width: 100%;
+      padding: 9px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 0.95rem;
+      font-family: inherit;
+    }
+    textarea { min-height: 64px; resize: vertical; }
+    .checkbox-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 6px 12px;
+    }
+    .chk-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.88rem;
+      font-weight: 400;
+      cursor: pointer;
+    }
+    .chk-item input { width: 18px; height: 18px; }
+    .scan-row { display: flex; gap: 8px; align-items: stretch; }
+    .scan-row input { flex: 1; }
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 10px 14px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-secondary { background: #e5e7eb; color: #111827; }
+    .btn-scan { background: #111827; color: #fff; white-space: nowrap; }
+    .hint { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
+    .pdf-status {
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      margin-top: 8px;
+      background: #fef3c7;
+      color: #92400e;
+    }
+    .pdf-status.ok { background: #d1fae5; color: #065f46; }
+    #reader-container {
+      display: none;
+      margin-top: 10px;
+      border: 2px solid var(--primary);
+      border-radius: 8px;
+      overflow: hidden;
+      background: #000;
+    }
+    .bottom-bar {
+      position: fixed;
+      bottom: 0; left: 0; right: 0;
+      background: #fff;
+      border-top: 1px solid var(--border);
+      padding: 10px 12px;
+      display: flex;
+      gap: 8px;
+      justify-content: center;
+      box-shadow: 0 -2px 8px rgba(0,0,0,0.06);
+      z-index: 100;
+    }
+    .bottom-bar button { flex: 1; max-width: 260px; }
+    .badge {
+      display: inline-block;
+      background: #e0e7ff;
+      color: #1e40af;
+      padding: 2px 7px;
+      border-radius: 99px;
+      font-size: 0.72rem;
+      margin-left: 6px;
+      font-weight: 500;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>CERFA 15497*04 – Formulaire rapide</h1>
+      <p>Remplissage automatisé du PDF officiel + scan code-barres bouteille + copier-coller Trackdéchets</p>
+    </header>
+
+    <!-- CHARGEMENT DU PDF VIERGE -->
+    <div class="card">
+      <h2>0. Modèle PDF vierge (15497.pdf)</h2>
+      <input type="file" id="pdfFile" accept="application/pdf">
+      <div id="pdfStatus" class="pdf-status">
+        Sélectionne ton fichier <strong>15497.pdf</strong> vierge (une seule fois par session).
+      </div>
+    </div>
+
+    <!-- [1] OPERATEUR (mémorisé automatiquement) -->
+    <div class="card">
+      <h2>[1] Opérateur <span class="badge">mémorisé</span></h2>
+      <div class="grid">
+        <div>
+          <label>Fiche N°</label>
+          <input type="text" id="Fiche_no" placeholder="Ex: 2026-042">
+        </div>
+        <div>
+          <label>N° d'attestation de capacité</label>
+          <input type="text" id="Attestation_no" class="save-local" placeholder="Ex: 12345">
+        </div>
+      </div>
+      <div style="margin-top:8px;">
+        <label>Opérateur (Nom, adresse et SIRET)</label>
+        <textarea id="Operateur" class="save-local" placeholder="Nom de l'entreprise, adresse complète, SIRET"></textarea>
+      </div>
+    </div>
+
+    <!-- [2] DETENTEUR & [3] EQUIPEMENT -->
+    <div class="card">
+      <h2>[2] Détenteur &amp; [3] Équipement concerné</h2>
+      <div>
+        <label>Détenteur (Nom, adresse et SIRET)</label>
+        <textarea id="Detenteur" placeholder="Client, adresse d'intervention, SIRET"></textarea>
+      </div>
+      <div style="margin-top:8px;">
+        <label>Identification de l'équipement</label>
+        <input type="text" id="Equipement_ID" placeholder="Marque, modèle, n° de série, emplacement">
+      </div>
+      <div class="grid" style="margin-top:8px;">
+        <div>
+          <label>Dénomination du fluide (sans R-)</label>
+          <input type="text" id="Equipement_Fluide" placeholder="Ex: 410A, 32, 134a, 449A">
+        </div>
+        <div>
+          <label>Charge totale (kg)</label>
+          <input type="text" id="Equipement_Charge" placeholder="Ex: 3,5">
+        </div>
+        <div>
+          <label>Tonnage équivalent CO2 (t.éq.CO2)</label>
+          <input type="text" id="Equipement_teqCO2" placeholder="Ex: 7,3">
+        </div>
+      </div>
+    </div>
+
+    <!-- [4] NATURE DE L'INTERVENTION -->
+    <div class="card">
+      <h2>[4] Nature de l'intervention</h2>
+      <div class="checkbox-grid">
+        <label class="chk-item"><input type="checkbox" id="Case_Assemblage"> Assemblage</label>
+        <label class="chk-item"><input type="checkbox" id="Case_MiseService"> Mise en service</label>
+        <label class="chk-item"><input type="checkbox" id="Case_Modif"> Modification</label>
+        <label class="chk-item"><input type="checkbox" id="Case_Maintenance"> Maintenance</label>
+        <label class="chk-item"><input type="checkbox" id="Case_CtrlPerio"> Contrôle d'étanchéité périodique</label>
+        <label class="chk-item"><input type="checkbox" id="Case_CtrlNonPerio"> Contrôle d'étanchéité non périodique</label>
+        <label class="chk-item"><input type="checkbox" id="Case_Demantel"> Démantèlement</label>
+        <label class="chk-item"><input type="checkbox" id="Case_Autre"> Autre</label>
+      </div>
+      <div style="margin-top:8px;">
+        <input type="text" id="Autre" placeholder="Préciser si 'Autre' est coché">
+      </div>
+    </div>
+
+    <!-- [5] DETECTEUR & [6]-[9] CONTROLE -->
+    <div class="card">
+      <h2>[5] Détecteur manuel &amp; [6-9] Périodicité</h2>
+      <div class="grid">
+        <div>
+          <label>Détecteur manuel (Identification) <span class="badge">mémorisé</span></label>
+          <input type="text" id="Detecteur_ID" class="save-local" placeholder="Marque / modèle / n° série">
+        </div>
+        <div>
+          <label>Contrôlé le</label>
+          <input type="date" id="Controle_Date">
+        </div>
+      </div>
+      <div style="margin-top:10px;" class="grid">
+        <div>
+          <label>Catégorie / Quantité [7]</label>
+          <select id="Cat_Select">
+            <option value="">-- Non précisé --</option>
+            <option value="Case_HCFC_2">HCFC : 2 kg ≤ Q &lt; 30 kg</option>
+            <option value="Case_HCFC_30">HCFC : 30 kg ≤ Q &lt; 300 kg</option>
+            <option value="Case_HCFC_300">HCFC : Q ≥ 300 kg</option>
+            <option value="Case_HFC_5">HFC/PFC : 5 t ≤ teqCO2 &lt; 50 t</option>
+            <option value="Case_HFC_50">HFC/PFC : 50 t ≤ teqCO2 &lt; 500 t</option>
+            <option value="Case_HFC_500">HFC/PFC : teqCO2 ≥ 500 t</option>
+            <option value="Case_HFO_1">HFO : 1 kg ≤ Q &lt; 10 kg</option>
+            <option value="Case_HFO_10">HFO : 10 kg ≤ Q &lt; 100 kg</option>
+            <option value="Case_HFO_100">HFO : Q ≥ 100 kg</option>
+          </select>
+        </div>
+        <div>
+          <label>Fréquence minimale [8/9]</label>
+          <select id="Freq_Select">
+            <option value="">-- Non précisé --</option>
+            <option value="Case_Sans_12m">Sans système perm. : 12 mois</option>
+            <option value="Case_Sans_6m">Sans système perm. : 6 mois</option>
+            <option value="Case_Sans_3m">Sans système perm. : 3 mois</option>
+            <option value="Case_Avec_24m">Avec système perm. : 24 mois</option>
+            <option value="Case_Avec_12m">Avec système perm. : 12 mois</option>
+            <option value="Case_Avec_6m">Avec système perm. : 6 mois</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <!-- [10] FUITES -->
+    <div class="card">
+      <h2>[10] Fuites constatées</h2>
+      <div style="display:flex; gap:18px; margin-bottom:8px;">
+        <label class="chk-item"><input type="checkbox" id="Case_Fuite_Non"> NON (aucune fuite)</label>
+        <label class="chk-item"><input type="checkbox" id="Case_Fuite_Oui"> OUI (fuite(s) constatée(s))</label>
+      </div>
+      <div class="grid">
+        <div>
+          <label>Fuite 1 – Localisation</label>
+          <input type="text" id="Fuite_Loca_1">
+        </div>
+        <div style="display:flex; align-items:end; gap:14px; padding-bottom:6px;">
+          <label class="chk-item"><input type="checkbox" id="Case_Rep_Fuite1_realisee"> Réalisée</label>
+          <label class="chk-item"><input type="checkbox" id="Case_Rep_Fuite1_AFaire"> À faire</label>
+        </div>
+        <div>
+          <label>Fuite 2 – Localisation</label>
+          <input type="text" id="Fuite_Loca_2">
+        </div>
+        <div style="display:flex; align-items:end; gap:14px; padding-bottom:6px;">
+          <label class="chk-item"><input type="checkbox" id="Case_Rep_Fuite2_realisee"> Réalisée</label>
+          <label class="chk-item"><input type="checkbox" id="Case_Rep_Fuite2_AFaire"> À faire</label>
+        </div>
+        <div>
+          <label>Fuite 3 – Localisation</label>
+          <input type="text" id="Fuite_Loca_3">
+        </div>
+        <div style="display:flex; align-items:end; gap:14px; padding-bottom:6px;">
+          <label class="chk-item"><input type="checkbox" id="Case_Rep_Fuite3_realisee"> Réalisée</label>
+          <label class="chk-item"><input type="checkbox" id="Case_Rep_Fuite3_AFaire"> À faire</label>
+        </div>
+      </div>
+    </div>
+
+    <!-- [11] MANIPULATION DU FLUIDE + SCANNER BOUTEILLE -->
+    <div class="card">
+      <h2>[11] Manipulation du fluide &amp; Scan bouteille</h2>
+      <div class="grid">
+        <div>
+          <label>A - Fluide vierge chargé (kg)</label>
+          <input type="number" step="0.01" id="11_QA" class="calc-charge" placeholder="0">
+        </div>
+        <div>
+          <label>D - Fluide destiné au traitement (kg)</label>
+          <input type="number" step="0.01" id="11_QD" class="calc-recup" placeholder="0">
+        </div>
+        <div>
+          <label>B - Fluide recyclé (kg)</label>
+          <input type="number" step="0.01" id="11_QB" class="calc-charge" placeholder="0">
+        </div>
+        <div>
+          <label>E - Conservé pour réutilisation (kg)</label>
+          <input type="number" step="0.01" id="11_QE" class="calc-recup" placeholder="0">
+        </div>
+        <div>
+          <label>C - Fluide régénéré (kg)</label>
+          <input type="number" step="0.01" id="11_QC" class="calc-charge" placeholder="0">
+        </div>
+        <div>
+          <label>Dénomination fluide chargé (si changement)</label>
+          <input type="text" id="11_Denom">
+        </div>
+        <div>
+          <label><strong>Total chargé (A+B+C) kg</strong></label>
+          <input type="text" id="11_Quantite" readonly style="background:#f3f4f6; font-weight:700;">
+        </div>
+        <div>
+          <label><strong>Total récupéré (D+E) kg</strong></label>
+          <input type="text" id="11_QDE" readonly style="background:#f3f4f6; font-weight:700;">
+        </div>
+      </div>
+
+      <div style="margin-top:12px;">
+        <label>Identification du ou des contenants (N° bouteille de transfert / récup)</label>
+        <div class="scan-row">
+          <input type="text" id="11_Contenant_ID" placeholder="Scanne ou saisis le n° de bouteille">
+          <button type="button" class="btn-scan" id="btnScan">📷 Scanner</button>
+        </div>
+        <div id="reader-container">
+          <div id="reader"></div>
+          <div style="padding:6px; text-align:center; background:#111;">
+            <button type="button" class="btn-secondary" id="btnStopScan">Fermer la caméra</button>
+          </div>
+        </div>
+        <div class="hint">Astuce : sur smartphone, le scan caméra nécessite HTTPS (ex: hébergé gratuitement sur GitHub Pages). En local, tu peux utiliser un clavier-scanner Android.</div>
+      </div>
+
+      <div style="margin-top:10px;">
+        <label>Si connu, numéro du BSFF (Trackdéchets)</label>
+        <input type="text" id="11_BSFF" placeholder="Ex: BSFF-2026...">
+      </div>
+    </div>
+
+    <!-- [12] ADR/RID & [13] DESTINATION & [14] OBSERVATIONS -->
+    <div class="card">
+      <h2>[12] ADR/RID, [13] Destination &amp; [14] Observations</h2>
+      <div class="checkbox-grid" style="margin-bottom:8px;">
+        <label class="chk-item"><input type="checkbox" id="Case_12_UN1078"> UN 1078 (non-inflammable 2.2)</label>
+        <label class="chk-item"><input type="checkbox" id="Case_12_UN3161"> UN 3161 (inflammable 2.1)</label>
+        <label class="chk-item"><input type="checkbox" id="Case_12_Autre140601"> Autre non-inflammable (14 06 01*)</label>
+        <label class="chk-item"><input type="checkbox" id="Case_12_Autre160504"> Autre inflammable (16 05 04*)</label>
+      </div>
+      <div class="grid" style="margin-bottom:8px;">
+        <input type="text" id="Autre-FF-NON-inflammable" placeholder="Préciser autre non-inflammable">
+        <input type="text" id="Autre-FF-inflammable" placeholder="Préciser autre inflammable">
+      </div>
+      <div style="margin-bottom:8px;">
+        <label>[13] Installation prévue de destination du fluide récupéré <span class="badge">mémorisé</span></label>
+        <textarea id="13_Instal" class="save-local" placeholder="Nom, SIRET, adresse de l'installation de destination"></textarea>
+      </div>
+      <div>
+        <label>[14] Observations</label>
+        <textarea id="14_Observations"></textarea>
+      </div>
+    </div>
+
+    <!-- SIGNATURES -->
+    <div class="card">
+      <h2>Signatures</h2>
+      <div class="grid">
+        <div>
+          <label>Opérateur – Nom du signataire <span class="badge">mémorisé</span></label>
+          <input type="text" id="Sign_Operateur_Nom" class="save-local">
+        </div>
+        <div>
+          <label>Détenteur – Nom du signataire</label>
+          <input type="text" id="Sign_Detenteur_Nom">
+        </div>
+        <div>
+          <label>Opérateur – Qualité <span class="badge">mémorisé</span></label>
+          <input type="text" id="Sign_Operateur_Qualite" class="save-local" placeholder="Ex: Technicien frigoriste">
+        </div>
+        <div>
+          <label>Détenteur – Qualité</label>
+          <input type="text" id="Sign_Detenteur_Qualite">
+        </div>
+        <div>
+          <label>Opérateur – Date</label>
+          <input type="text" id="Sign_Operateur_Date" placeholder="Ex: 28/12/2026">
+        </div>
+        <div>
+          <label>Détenteur – Date</label>
+          <input type="text" id="Sign_Detenteur_Date" placeholder="Ex: 28/12/2026">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom-bar">
+    <button type="button" class="btn-secondary" id="btnCopyTrack">📋 Copier Trackdéchets</button>
+    <button type="button" class="btn-primary" id="btnGenerate">📄 Générer le CERFA PDF</button>
+  </div>
+
+  <script>
+    let pdfBytes = null;
+    let html5QrCode = null;
+
+    // 1. Date du jour par défaut
+    const today = new Date();
+    const frDate = today.toLocaleDateString('fr-FR');
+    document.getElementById('Sign_Operateur_Date').value = frDate;
+    document.getElementById('Sign_Detenteur_Date').value = frDate;
+
+    // 2. Sauvegarde / restauration auto des infos fixes dans localStorage
+    document.querySelectorAll('.save-local').forEach(el => {
+      const saved = localStorage.getItem('cerfa_' + el.id);
+      if (saved !== null) el.value = saved;
+      el.addEventListener('input', () => {
+        localStorage.setItem('cerfa_' + el.id, el.value);
+      });
+    });
+
+    // 3. Calcul automatique A+B+C et D+E
+    function updateTotals() {
+      const val = id => parseFloat((document.getElementById(id).value || '0').replace(',', '.')) || 0;
+      const charge = val('11_QA') + val('11_QB') + val('11_QC');
+      const recup = val('11_QD') + val('11_QE');
+      document.getElementById('11_Quantite').value = charge > 0 ? charge.toFixed(2).replace('.', ',') : '';
+      document.getElementById('11_QDE').value = recup > 0 ? recup.toFixed(2).replace('.', ',') : '';
+    }
+    document.querySelectorAll('.calc-charge, .calc-recup').forEach(el => el.addEventListener('input', updateTotals));
+
+    // 4. Chargement du PDF vierge
+    document.getElementById('pdfFile').addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      pdfBytes = await file.arrayBuffer();
+      const status = document.getElementById('pdfStatus');
+      status.className = 'pdf-status ok';
+      status.textContent = '✅ Modèle chargé : ' + file.name + ' (prêt à générer)';
+    });
+
+    // 5. Scanner code-barres avec html5-qrcode
+    document.getElementById('btnScan').addEventListener('click', async () => {
+      const container = document.getElementById('reader-container');
+      container.style.display = 'block';
+      if (!html5QrCode) {
+        html5QrCode = new Html5Qrcode('reader');
+      }
+      try {
+        await html5QrCode.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 250, height: 120 } },
+          (decodedText) => {
+            const input = document.getElementById('11_Contenant_ID');
+            // Si déjà un n° dedans, ajoute avec une virgule
+            input.value = input.value ? (input.value + ', ' + decodedText) : decodedText;
+            stopScanner();
+          },
+          () => {}
+        );
+      } catch (err) {
+        alert("Impossible d'ouvrir la caméra. Assure-toi d'être en HTTPS ou d'autoriser la caméra.\nDétail : " + err);
+        container.style.display = 'none';
+      }
+    });
+
+    async function stopScanner() {
+      if (html5QrCode && html5QrCode.isScanning) {
+        await html5QrCode.stop();
+      }
+      document.getElementById('reader-container').style.display = 'none';
+    }
+    document.getElementById('btnStopScan').addEventListener('click', stopScanner);
+
+    // 6. Copier le récapitulatif pour Trackdéchets
+    document.getElementById('btnCopyTrack').addEventListener('click', () => {
+      const lines = [
+        'Fiche CERFA : ' + document.getElementById('Fiche_no').value,
+        'Détenteur : ' + document.getElementById('Detenteur').value.replace(/\n/g, ' | '),
+        'Fluide : R-' + document.getElementById('Equipement_Fluide').value,
+        'Qté récupérée traitement (D) : ' + (document.getElementById('11_QD').value || '0') + ' kg',
+        'Qté conservée réutilisation (E) : ' + (document.getElementById('11_QE').value || '0') + ' kg',
+        'N° Bouteille(s) : ' + document.getElementById('11_Contenant_ID').value,
+        'ADR : ' + (document.getElementById('Case_12_UN3161').checked ? 'UN 3161 (16 05 04*)' : document.getElementById('Case_12_UN1078').checked ? 'UN 1078 (14 06 01*)' : 'Non précisé')
+      ];
+      navigator.clipboard.writeText(lines.join('\n')).then(() => {
+        alert('✅ Infos copiées ! Tu peux les coller dans Trackdéchets.');
+      }).catch(() => {
+        prompt('Copie ce texte pour Trackdéchets :', lines.join(' | '));
+      });
+    });
+
+    // 7. Génération du PDF CERFA 15497*04 rempli
+    document.getElementById('btnGenerate').addEventListener('click', async () => {
+      if (!pdfBytes) {
+        alert("Sélectionne d'abord ton fichier 15497.pdf en haut de la page.");
+        return;
+      }
+      try {
+        const pdfDoc = await PDFLib.PDFDocument.load(pdfBytes);
+        const form = pdfDoc.getForm();
+
+        const setText = (name, value) => {
+          if (!value) return;
+          try {
+            form.getTextField(name).setText(String(value));
+          } catch (e) { /* champ absent ou différent */ }
+        };
+        const setCheck = (name, checked) => {
+          try {
+            const cb = form.getCheckBox(name);
+            checked ? cb.check() : cb.uncheck();
+          } catch (e) { /* case absente */ }
+        };
+
+        // Champs texte simples
+        [
+          'Fiche_no', 'Operateur', 'Attestation_no', 'Detenteur',
+          'Equipement_ID', 'Equipement_Fluide', 'Equipement_Charge', 'Equipement_teqCO2',
+          'Autre', 'Detecteur_ID',
+          'Fuite_Loca_1', 'Fuite_Loca_2', 'Fuite_Loca_3',
+          '11_Quantite', '11_QA', '11_QB', '11_QC', '11_Denom',
+          '11_QDE', '11_QD', '11_QE', '11_BSFF', '11_Contenant_ID',
+          'Autre-FF-NON-inflammable', 'Autre-FF-inflammable',
+          '13_Instal', '14_Observations',
+          'Sign_Operateur_Nom', 'Sign_Operateur_Qualite', 'Sign_Operateur_Date',
+          'Sign_Detenteur_Nom', 'Sign_Detenteur_Qualite', 'Sign_Detenteur_Date'
+        ].forEach(id => setText(id, document.getElementById(id).value));
+
+        // Date de contrôle (JJ / MM / AAAA)
+        const dVal = document.getElementById('Controle_Date').value;
+        if (dVal) {
+          const [yyyy, mm, dd] = dVal.split('-');
+          setText('Controle_Jour', dd);
+          setText('Controle_Mois', mm);
+          setText('Controle_Annee', yyyy);
+        }
+
+        // Cases à cocher simples
+        [
+          'Case_Assemblage', 'Case_MiseService', 'Case_Modif', 'Case_Maintenance',
+          'Case_CtrlPerio', 'Case_CtrlNonPerio', 'Case_Demantel', 'Case_Autre',
+          'Case_Fuite_Oui', 'Case_Fuite_Non',
+          'Case_Rep_Fuite1_realisee', 'Case_Rep_Fuite1_AFaire',
+          'Case_Rep_Fuite2_realisee', 'Case_Rep_Fuite2_AFaire',
+          'Case_Rep_Fuite3_realisee', 'Case_Rep_Fuite3_AFaire',
+          'Case_12_UN1078', 'Case_12_UN3161', 'Case_12_Autre140601', 'Case_12_Autre160504'
+        ].forEach(id => setCheck(id, document.getElementById(id).checked));
+
+        // Sélecteurs [7] et [8/9]
+        const cat = document.getElementById('Cat_Select').value;
+        if (cat) setCheck(cat, true);
+        const freq = document.getElementById('Freq_Select').value;
+        if (freq) setCheck(freq, true);
+
+        const outBytes = await pdfDoc.save();
+        const blob = new Blob([outBytes], { type: 'application/pdf' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const num = document.getElementById('Fiche_no').value.trim() || 'rempli';
+        a.href = url;
+        a.download = `CERFA_15497_${num}.pdf`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      } catch (err) {
+        alert('Erreur lors de la génération du PDF : ' + err.message);
+      }
+    });
+  </script>
+</body>
+</html>
