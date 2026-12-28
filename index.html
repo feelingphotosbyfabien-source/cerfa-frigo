@@ -202,8 +202,13 @@
           <input type="text" id="Equipement_Charge" placeholder="Ex: 3,5">
         </div>
         <div>
-          <label>Tonnage équivalent CO2 (t.éq.CO2)</label>
-          <input type="text" id="Equipement_teqCO2" placeholder="Ex: 7,3">
+          <label>Tonnage équivalent CO2 (t.éq.CO2) <span class="badge">auto</span></label>
+          <input type="text" id="Equipement_teqCO2" readonly style="background:#f3f4f6; font-weight:700;" placeholder="Calculé auto">
+          <div class="hint" id="prgHint">PRG utilisé : en attente du fluide et de la charge</div>
+        </div>
+        <div>
+          <label>PRG manuel (si fluide absent)</label>
+          <input type="number" step="0.1" id="Custom_PRG" placeholder="Ex: 2088">
         </div>
       </div>
     </div>
@@ -416,6 +421,24 @@
           <input type="text" id="Sign_Detenteur_Date" placeholder="Ex: 28/12/2026">
         </div>
       </div>
+
+      <div class="grid" style="margin-top:14px;">
+        <div>
+          <label>Signature Opérateur (doigt / stylet / souris)</label>
+          <canvas id="sigOperateur" width="340" height="130" style="width:100%; height:130px; border:1.5px solid var(--border); border-radius:6px; background:#fff; touch-action:none;"></canvas>
+          <div style="margin-top:6px; display:flex; gap:8px;">
+            <button type="button" class="btn-secondary" id="clearSigOp">Effacer</button>
+          </div>
+        </div>
+        <div>
+          <label>Signature Détenteur (doigt / stylet / souris)</label>
+          <canvas id="sigDetenteur" width="340" height="130" style="width:100%; height:130px; border:1.5px solid var(--border); border-radius:6px; background:#fff; touch-action:none;"></canvas>
+          <div style="margin-top:6px; display:flex; gap:8px;">
+            <button type="button" class="btn-secondary" id="clearSigDet">Effacer</button>
+          </div>
+        </div>
+      </div>
+      <div class="hint">Les signatures sont incrustées directement dans le PDF CERFA généré (en bas de la page, dans les zones Opérateur et Détenteur).</div>
     </div>
   </div>
 
@@ -577,6 +600,22 @@
         const freq = document.getElementById('Freq_Select').value;
         if (freq) setCheck(freq, true);
 
+        // Incrustation des signatures Opérateur et Détenteur dans le PDF
+        const sigOpData = getSignaturePngIfDrawn('sigOperateur');
+        const sigDetData = getSignaturePngIfDrawn('sigDetenteur');
+        const firstPage = pdfDoc.getPages()[0];
+
+        if (sigOpData) {
+          const imgOp = await pdfDoc.embedPng(sigOpData);
+          // Zone basse Opérateur (au-dessus de la ligne de date, dans le cadre)
+          firstPage.drawImage(imgOp, { x: 132, y: 42, width: 115, height: 34 });
+        }
+        if (sigDetData) {
+          const imgDet = await pdfDoc.embedPng(sigDetData);
+          // Zone basse Détenteur
+          firstPage.drawImage(imgDet, { x: 350, y: 42, width: 115, height: 34 });
+        }
+
         const outBytes = await pdfDoc.save();
         const blob = new Blob([outBytes], { type: 'application/pdf' });
         const url = URL.createObjectURL(blob);
@@ -590,6 +629,149 @@
         alert('Erreur lors de la génération du PDF : ' + err.message);
       }
     });
+
+    // 8. Calcul automatique du tonnage équivalent CO2 (Charge kg * PRG / 1000)
+    const GWP_TABLE = {
+      '22': 1810,
+      '32': 675,
+      '125': 3500,
+      '134A': 1430,
+      '404A': 3922,
+      '407A': 2107,
+      '407C': 1774,
+      '407F': 1824,
+      '410A': 2088,
+      '417A': 2346,
+      '422D': 2729,
+      '427A': 2138,
+      '438A': 2264,
+      '448A': 1387,
+      '449A': 1397,
+      '452A': 2140,
+      '454B': 466,
+      '507A': 3985,
+      '513A': 631,
+      '1234YF': 4,
+      '1234ZE': 7
+    };
+
+    function getPrgValue() {
+      const custom = parseFloat((document.getElementById('Custom_PRG').value || '').replace(',', '.'));
+      if (!isNaN(custom) && custom > 0) return { prg: custom, source: 'manuel' };
+      const rawFluid = (document.getElementById('Equipement_Fluide').value || '')
+        .toUpperCase()
+        .replace(/^R-?/, '')
+        .trim();
+      if (GWP_TABLE[rawFluid] !== undefined) {
+        return { prg: GWP_TABLE[rawFluid], source: 'table (' + rawFluid + ')' };
+      }
+      return { prg: null, source: null };
+    }
+
+    function updateTeqCO2() {
+      const charge = parseFloat((document.getElementById('Equipement_Charge').value || '').replace(',', '.'));
+      const { prg, source } = getPrgValue();
+      const out = document.getElementById('Equipement_teqCO2');
+      const hint = document.getElementById('prgHint');
+
+      if (!isNaN(charge) && charge > 0 && prg !== null) {
+        const teq = (charge * prg) / 1000;
+        out.value = teq.toFixed(2).replace('.', ',');
+        hint.textContent = `PRG ${prg} (${source}) × ${charge} kg / 1000`;
+      } else {
+        out.value = '';
+        hint.textContent = 'PRG utilisé : renseigne le fluide (ex. 410A, 32, 449A) et la charge, ou un PRG manuel';
+      }
+    }
+
+    document.getElementById('Equipement_Fluide').addEventListener('input', updateTeqCO2);
+    document.getElementById('Equipement_Charge').addEventListener('input', updateTeqCO2);
+    document.getElementById('Custom_PRG').addEventListener('input', updateTeqCO2);
+
+    // 9. Report automatique de [11] E - Conservé pour réutilisation (11_QE) vers B - Fluide recyclé (11_QB)
+    const qeInput = document.getElementById('11_QE');
+    const qbInput = document.getElementById('11_QB');
+    let qbManuallyEdited = false;
+
+    qbInput.addEventListener('input', () => {
+      qbManuallyEdited = (qbInput.value.trim() !== '' && qbInput.value !== qeInput.value);
+    });
+
+    function syncEToB() {
+      if (!qbManuallyEdited) {
+        qbInput.value = qeInput.value;
+        updateTotals();
+      }
+    }
+    qeInput.addEventListener('input', syncEToB);
+    syncEToB();
+
+    // 10. Canvas de signature tactile / souris
+    const sigState = {};
+    function initSignaturePad(canvasId, clearBtnId) {
+      const canvas = document.getElementById(canvasId);
+      const ctx = canvas.getContext('2d');
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      let drawing = false;
+      sigState[canvasId] = false;
+
+      function getPos(e) {
+        const rect = canvas.getBoundingClientRect();
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        return {
+          x: ((clientX - rect.left) / rect.width) * canvas.width,
+          y: ((clientY - rect.top) / rect.height) * canvas.height
+        };
+      }
+
+      function startDraw(e) {
+        e.preventDefault();
+        drawing = true;
+        sigState[canvasId] = true;
+        const p = getPos(e);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+      }
+
+      function moveDraw(e) {
+        if (!drawing) return;
+        e.preventDefault();
+        const p = getPos(e);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+      }
+
+      function endDraw() {
+        drawing = false;
+      }
+
+      canvas.addEventListener('pointerdown', startDraw);
+      canvas.addEventListener('pointermove', moveDraw);
+      canvas.addEventListener('pointerup', endDraw);
+      canvas.addEventListener('pointerleave', endDraw);
+      canvas.addEventListener('touchstart', startDraw, { passive: false });
+      canvas.addEventListener('touchmove', moveDraw, { passive: false });
+      canvas.addEventListener('touchend', endDraw);
+
+      document.getElementById(clearBtnId).addEventListener('click', () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        sigState[canvasId] = false;
+      });
+    }
+
+    function getSignaturePngIfDrawn(canvasId) {
+      if (!sigState[canvasId]) return null;
+      return document.getElementById(canvasId).toDataURL('image/png');
+    }
+
+    initSignaturePad('sigOperateur', 'clearSigOp');
+    initSignaturePad('sigDetenteur', 'clearSigDet');
+
   </script>
 </body>
 </html>
