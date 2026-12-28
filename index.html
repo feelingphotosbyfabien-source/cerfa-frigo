@@ -10,9 +10,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="CERFA 15497">
   <link rel="apple-touch-icon" href="./icon-192.png">
-  <!-- pdf-lib pour remplir les champs AcroForm du PDF officiel -->
   <script src="https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
-  <!-- html5-qrcode pour scanner le code-barres de la bouteille au smartphone -->
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
     :root {
@@ -181,7 +179,6 @@
       <button type="button" id="btnInstallApp" style="display:none; margin-top:10px; background:#fff; color:#1e429f;">Installer l'application</button>
     </header>
 
-    <!-- CHARGEMENT DU PDF VIERGE -->
     <div class="card">
       <h2>0. Modèle PDF vierge (15497.pdf)</h2>
       <input type="file" id="pdfFile" accept="application/pdf">
@@ -190,7 +187,6 @@
       </div>
     </div>
 
-    <!-- [1] OPERATEUR (mémorisé automatiquement) -->
     <div class="card">
       <h2>[1] Opérateur <span class="badge">mémorisé</span></h2>
       <div class="grid">
@@ -209,7 +205,6 @@
       </div>
     </div>
 
-    <!-- [2] DETENTEUR & [3] EQUIPEMENT -->
     <div class="card">
       <h2>[2] Détenteur &amp; [3] Équipement concerné</h2>
       <div>
@@ -241,7 +236,6 @@
       </div>
     </div>
 
-    <!-- [4] NATURE DE L'INTERVENTION -->
     <div class="card">
       <h2>[4] Nature de l'intervention</h2>
       <div class="checkbox-grid">
@@ -259,7 +253,6 @@
       </div>
     </div>
 
-    <!-- [5] DETECTEUR & [6]-[9] CONTROLE -->
     <div class="card">
       <h2>[5] Détecteur manuel &amp; [6-9] Périodicité</h2>
       <div class="grid">
@@ -303,7 +296,6 @@
       </div>
     </div>
 
-    <!-- [10] FUITES -->
     <div class="card">
       <h2>[10] Fuites constatées</h2>
       <div style="display:flex; gap:18px; margin-bottom:8px;">
@@ -338,7 +330,6 @@
       </div>
     </div>
 
-    <!-- [11] MANIPULATION DU FLUIDE + SCANNER BOUTEILLE -->
     <div class="card">
       <h2>[11] Manipulation du fluide &amp; Scan bouteille</h2>
       <div class="grid">
@@ -378,10 +369,11 @@
 
       <div style="margin-top:12px;">
         <label>Identification du ou des contenants (N° bouteille de transfert / récup)</label>
-        <div class="scan-row">
-          <input type="text" id="11_Contenant_ID" placeholder="Scanne ou saisis le n° de bouteille">
+        <div class="scan-row" style="align-items:flex-start;">
+          <textarea id="11_Contenant_ID" rows="3" placeholder="Scanne ou saisis les n° de bouteilles (un par ligne ou séparés par des virgules)" style="flex:1; min-height:76px; line-height:1.4;"></textarea>
           <button type="button" class="btn-scan" id="btnScan">📷 Scanner</button>
         </div>
+        <div id="bottlesSummary" class="hint" style="font-weight:600; color:#1e429f;">0 bouteille renseignée</div>
         <div id="reader-container">
           <div id="reader"></div>
           <div id="scan-log" style="padding:8px; color:#fff; font-size:0.85rem; text-align:center; background:#1f2937;">
@@ -392,7 +384,6 @@
             <button type="button" class="btn-primary" id="btnStopScan">Terminer / Fermer</button>
           </div>
         </div>
-        <div class="hint">Astuce : sur smartphone, le scan caméra nécessite HTTPS (ex: hébergé gratuitement sur GitHub Pages). En local, tu peux utiliser un clavier-scanner Android.</div>
       </div>
 
       <div style="margin-top:10px;">
@@ -401,7 +392,6 @@
       </div>
     </div>
 
-    <!-- [12] ADR/RID & [13] DESTINATION & [14] OBSERVATIONS -->
     <div class="card">
       <h2>[12] ADR/RID, [13] Destination &amp; [14] Observations</h2>
       <div class="checkbox-grid" style="margin-bottom:8px;">
@@ -424,7 +414,6 @@
       </div>
     </div>
 
-    <!-- SIGNATURES -->
     <div class="card">
       <h2>Signatures</h2>
       <div class="grid">
@@ -470,7 +459,6 @@
           </div>
         </div>
       </div>
-      <div class="hint">Les signatures sont incrustées directement dans le PDF CERFA généré (en bas de la page, dans les zones Opérateur et Détenteur).</div>
     </div>
   </div>
 
@@ -495,22 +483,17 @@
     let pdfBytes = null;
     let html5QrCode = null;
 
-    // 1. Date du jour par défaut
     const today = new Date();
     const frDate = today.toLocaleDateString('fr-FR');
     document.getElementById('Sign_Operateur_Date').value = frDate;
     document.getElementById('Sign_Detenteur_Date').value = frDate;
 
-    // 2. Sauvegarde / restauration auto des infos fixes dans localStorage
     document.querySelectorAll('.save-local').forEach(el => {
       const saved = localStorage.getItem('cerfa_' + el.id);
       if (saved !== null) el.value = saved;
-      el.addEventListener('input', () => {
-        localStorage.setItem('cerfa_' + el.id, el.value);
-      });
+      el.addEventListener('input', () => localStorage.setItem('cerfa_' + el.id, el.value));
     });
 
-    // 3. Calcul automatique A+B+C et D+E
     function updateTotals() {
       const val = id => parseFloat((document.getElementById(id).value || '0').replace(',', '.')) || 0;
       const charge = val('11_QA') + val('11_QB') + val('11_QC');
@@ -520,10 +503,8 @@
     }
     document.querySelectorAll('.calc-charge, .calc-recup').forEach(el => el.addEventListener('input', updateTotals));
 
-    // 4. Chargement automatique du PDF vierge (fetch + cache IndexedDB)
     const DB_NAME = 'cerfa_15497_db';
     const STORE_NAME = 'templates';
-
     function openTemplateDb() {
       return new Promise((resolve, reject) => {
         const req = indexedDB.open(DB_NAME, 1);
@@ -532,7 +513,6 @@
         req.onerror = () => reject(req.error);
       });
     }
-
     async function saveTemplateToDb(buffer) {
       try {
         const db = await openTemplateDb();
@@ -540,7 +520,6 @@
         tx.objectStore(STORE_NAME).put(buffer, '15497_vierge');
       } catch (_) {}
     }
-
     async function loadTemplateFromDb() {
       try {
         const db = await openTemplateDb();
@@ -550,25 +529,20 @@
           req.onsuccess = () => resolve(req.result || null);
           req.onerror = () => resolve(null);
         });
-      } catch (_) {
-        return null;
-      }
+      } catch (_) { return null; }
     }
-
     function setPdfReady(label) {
       const status = document.getElementById('pdfStatus');
       status.className = 'pdf-status ok';
       status.textContent = '✅ ' + label;
     }
-
     document.getElementById('pdfFile').addEventListener('change', async (e) => {
       const file = e.target.files[0];
       if (!file) return;
       pdfBytes = await file.arrayBuffer();
       await saveTemplateToDb(pdfBytes.slice(0));
-      setPdfReady('Modèle enregistré : ' + file.name + ' (mémorisé pour les prochaines ouvertures)');
+      setPdfReady('Modèle enregistré : ' + file.name);
     });
-
     (async function autoLoadPdfTemplate() {
       try {
         const res = await fetch('./15497.pdf', { cache: 'no-store' });
@@ -578,99 +552,73 @@
           setPdfReady('Modèle chargé automatiquement : 15497.pdf');
           return;
         }
-      } catch (_) {
-        // Repli sur IndexedDB en mode hors ligne ou file://
-      }
-
+      } catch (_) {}
       const cached = await loadTemplateFromDb();
       if (cached) {
         pdfBytes = cached;
         setPdfReady('Modèle restauré depuis le cache local (15497.pdf)');
-      } else {
-        const status = document.getElementById('pdfStatus');
-        status.textContent = 'Sélectionne ton fichier 15497.pdf une première fois (il sera mémorisé automatiquement).';
       }
     })();
 
-    // 5. Scanner code-barres continu (multi-bouteilles) avec html5-qrcode
-    let lastCode = '';
-    let lastScanAt = 0;
+    let lastCode = '', lastScanAt = 0;
     const scannedCodes = new Set();
-
+    function parseBottleCodes(raw) {
+      return (raw || '').split(/[,\n;]+/).map(s => s.trim()).filter(Boolean);
+    }
+    function updateBottlesSummary() {
+      const unique = Array.from(new Set(parseBottleCodes(document.getElementById('11_Contenant_ID').value)));
+      const el = document.getElementById('bottlesSummary');
+      if (el) el.textContent = unique.length === 0 ? '0 bouteille renseignée' : `${unique.length} bouteille(s) : ${unique.join(' · ')}`;
+    }
     function syncScannedFromInput() {
       scannedCodes.clear();
-      const raw = document.getElementById('11_Contenant_ID').value;
-      raw.split(',').map(s => s.trim()).filter(Boolean).forEach(c => scannedCodes.add(c));
+      parseBottleCodes(document.getElementById('11_Contenant_ID').value).forEach(c => scannedCodes.add(c));
+      updateBottlesSummary();
     }
-
-    function updateScanLog(message) {
+    document.getElementById('11_Contenant_ID').addEventListener('input', updateBottlesSummary);
+    function updateScanLog(msg) {
       const log = document.getElementById('scan-log');
-      if (!log) return;
-      log.textContent = message || `Bouteilles enregistrées : ${scannedCodes.size}`;
+      if (log) log.textContent = msg;
     }
-
     document.getElementById('btnClearScans').addEventListener('click', () => {
-      scannedCodes.clear();
-      lastCode = '';
-      lastScanAt = 0;
+      scannedCodes.clear(); lastCode = ''; lastScanAt = 0;
       document.getElementById('11_Contenant_ID').value = '';
+      updateBottlesSummary();
       updateScanLog('Liste vidée (0 bouteille scannée)');
     });
-
     document.getElementById('btnScan').addEventListener('click', async () => {
       const container = document.getElementById('reader-container');
       container.style.display = 'block';
       syncScannedFromInput();
-      lastCode = '';
-      lastScanAt = 0;
-      updateScanLog(`En attente d'un code-barres… (${scannedCodes.size} bouteille(s))`);
-
-      if (!html5QrCode) {
-        html5QrCode = new Html5Qrcode('reader');
-      }
+      if (!html5QrCode) html5QrCode = new Html5Qrcode('reader');
       if (html5QrCode.isScanning) return;
-
       try {
         await html5QrCode.start(
           { facingMode: 'environment' },
           { fps: 10, qrbox: { width: 250, height: 120 } },
           (decodedText) => {
-            const code = decodedText.trim();
-            const now = Date.now();
-            if (!code) return;
-            if (code === lastCode && now - lastScanAt < 1800) return;
-
-            lastCode = code;
-            lastScanAt = now;
-
-            const input = document.getElementById('11_Contenant_ID');
-            if (scannedCodes.has(code)) {
-              updateScanLog(`Doublon ignoré : ${code} (${scannedCodes.size} bouteille(s))`);
-              return;
-            }
-
+            const code = decodedText.trim(), now = Date.now();
+            if (!code || (code === lastCode && now - lastScanAt < 1800)) return;
+            lastCode = code; lastScanAt = now;
+            if (scannedCodes.has(code)) return updateScanLog(`Doublon ignoré : ${code}`);
             scannedCodes.add(code);
-            input.value = Array.from(scannedCodes).join(', ');
+            document.getElementById('11_Contenant_ID').value = Array.from(scannedCodes).join('\n');
+            updateBottlesSummary();
             if (navigator.vibrate) navigator.vibrate(80);
-            updateScanLog(`Ajouté : ${code} — Total : ${scannedCodes.size} bouteille(s)`);
+            updateScanLog(`Ajouté : ${code} — Total : ${scannedCodes.size}`);
           },
           () => {}
         );
       } catch (err) {
-        alert("Impossible d'ouvrir la caméra. Assure-toi d'être en HTTPS ou d'autoriser la caméra.\nDétail : " + err);
+        alert("Impossible d'ouvrir la caméra : " + err);
         container.style.display = 'none';
       }
     });
-
-    async function stopScanner() {
-      if (html5QrCode && html5QrCode.isScanning) {
-        await html5QrCode.stop();
-      }
+    document.getElementById('btnStopScan').addEventListener('click', async () => {
+      if (html5QrCode && html5QrCode.isScanning) await html5QrCode.stop();
       document.getElementById('reader-container').style.display = 'none';
-    }
-    document.getElementById('btnStopScan').addEventListener('click', stopScanner);
+    });
 
-    // 6. Copier le récapitulatif pour Trackdéchets
     document.getElementById('btnCopyTrack').addEventListener('click', () => {
       const lines = [
         'Fiche CERFA : ' + document.getElementById('Fiche_no').value,
@@ -678,421 +626,202 @@
         'Fluide : R-' + document.getElementById('Equipement_Fluide').value,
         'Qté récupérée traitement (D) : ' + (document.getElementById('11_QD').value || '0') + ' kg',
         'Qté conservée réutilisation (E) : ' + (document.getElementById('11_QE').value || '0') + ' kg',
-        'N° Bouteille(s) : ' + document.getElementById('11_Contenant_ID').value,
+        'N° Bouteille(s) : ' + Array.from(new Set(parseBottleCodes(document.getElementById('11_Contenant_ID').value))).join(', '),
         'ADR : ' + (document.getElementById('Case_12_UN3161').checked ? 'UN 3161 (16 05 04*)' : document.getElementById('Case_12_UN1078').checked ? 'UN 1078 (14 06 01*)' : 'Non précisé')
       ];
-      navigator.clipboard.writeText(lines.join('\n')).then(() => {
-        alert('✅ Infos copiées ! Tu peux les coller dans Trackdéchets.');
-      }).catch(() => {
-        prompt('Copie ce texte pour Trackdéchets :', lines.join(' | '));
-      });
+      navigator.clipboard.writeText(lines.join('\n')).then(() => alert('✅ Infos copiées !'));
     });
 
-    // 7. Génération du PDF CERFA 15497*04 rempli (fonction réutilisable)
     async function buildCerfaPdfBlob() {
       if (!pdfBytes) {
         alert("Sélectionne d'abord ton fichier 15497.pdf en haut de la page.");
         return null;
       }
       const pdfDoc = await PDFLib.PDFDocument.load(pdfBytes);
-        const form = pdfDoc.getForm();
+      const form = pdfDoc.getForm();
+      const setText = (name, value) => {
+        if (!value) return;
+        try { form.getTextField(name).setText(String(value)); } catch (_) {}
+      };
+      const setCheck = (name, checked) => {
+        try { const cb = form.getCheckBox(name); checked ? cb.check() : cb.uncheck(); } catch (_) {}
+      };
 
-        const setText = (name, value) => {
-          if (!value) return;
-          try {
-            form.getTextField(name).setText(String(value));
-          } catch (e) { /* champ absent ou différent */ }
-        };
-        const setCheck = (name, checked) => {
-          try {
-            const cb = form.getCheckBox(name);
-            checked ? cb.check() : cb.uncheck();
-          } catch (e) { /* case absente */ }
-        };
+      [
+        'Fiche_no', 'Operateur', 'Attestation_no', 'Detenteur',
+        'Equipement_ID', 'Equipement_Fluide', 'Equipement_Charge', 'Equipement_teqCO2',
+        'Autre', 'Detecteur_ID', 'Fuite_Loca_1', 'Fuite_Loca_2', 'Fuite_Loca_3',
+        '11_Quantite', '11_QA', '11_QB', '11_QC', '11_Denom',
+        '11_QDE', '11_QD', '11_QE', '11_BSFF', '11_Contenant_ID',
+        'Autre-FF-NON-inflammable', 'Autre-FF-inflammable',
+        '13_Instal', '14_Observations',
+        'Sign_Operateur_Nom', 'Sign_Operateur_Qualite', 'Sign_Operateur_Date',
+        'Sign_Detenteur_Nom', 'Sign_Detenteur_Qualite', 'Sign_Detenteur_Date'
+      ].forEach(id => {
+        let val = document.getElementById(id).value;
+        if (id === '11_Contenant_ID') val = Array.from(new Set(parseBottleCodes(val))).join(', ');
+        setText(id, val);
+      });
 
-        // Champs texte simples
-        [
-          'Fiche_no', 'Operateur', 'Attestation_no', 'Detenteur',
-          'Equipement_ID', 'Equipement_Fluide', 'Equipement_Charge', 'Equipement_teqCO2',
-          'Autre', 'Detecteur_ID',
-          'Fuite_Loca_1', 'Fuite_Loca_2', 'Fuite_Loca_3',
-          '11_Quantite', '11_QA', '11_QB', '11_QC', '11_Denom',
-          '11_QDE', '11_QD', '11_QE', '11_BSFF', '11_Contenant_ID',
-          'Autre-FF-NON-inflammable', 'Autre-FF-inflammable',
-          '13_Instal', '14_Observations',
-          'Sign_Operateur_Nom', 'Sign_Operateur_Qualite', 'Sign_Operateur_Date',
-          'Sign_Detenteur_Nom', 'Sign_Detenteur_Qualite', 'Sign_Detenteur_Date'
-        ].forEach(id => setText(id, document.getElementById(id).value));
+      const dVal = document.getElementById('Controle_Date').value;
+      if (dVal) {
+        const [yyyy, mm, dd] = dVal.split('-');
+        setText('Controle_Jour', dd); setText('Controle_Mois', mm); setText('Controle_Annee', yyyy);
+      }
 
-        // Date de contrôle (JJ / MM / AAAA)
-        const dVal = document.getElementById('Controle_Date').value;
-        if (dVal) {
-          const [yyyy, mm, dd] = dVal.split('-');
-          setText('Controle_Jour', dd);
-          setText('Controle_Mois', mm);
-          setText('Controle_Annee', yyyy);
-        }
+      [
+        'Case_Assemblage', 'Case_MiseService', 'Case_Modif', 'Case_Maintenance',
+        'Case_CtrlPerio', 'Case_CtrlNonPerio', 'Case_Demantel', 'Case_Autre',
+        'Case_Fuite_Oui', 'Case_Fuite_Non',
+        'Case_Rep_Fuite1_realisee', 'Case_Rep_Fuite1_AFaire',
+        'Case_Rep_Fuite2_realisee', 'Case_Rep_Fuite2_AFaire',
+        'Case_Rep_Fuite3_realisee', 'Case_Rep_Fuite3_AFaire',
+        'Case_12_UN1078', 'Case_12_UN3161', 'Case_12_Autre140601', 'Case_12_Autre160504'
+      ].forEach(id => setCheck(id, document.getElementById(id).checked));
 
-        // Cases à cocher simples
-        [
-          'Case_Assemblage', 'Case_MiseService', 'Case_Modif', 'Case_Maintenance',
-          'Case_CtrlPerio', 'Case_CtrlNonPerio', 'Case_Demantel', 'Case_Autre',
-          'Case_Fuite_Oui', 'Case_Fuite_Non',
-          'Case_Rep_Fuite1_realisee', 'Case_Rep_Fuite1_AFaire',
-          'Case_Rep_Fuite2_realisee', 'Case_Rep_Fuite2_AFaire',
-          'Case_Rep_Fuite3_realisee', 'Case_Rep_Fuite3_AFaire',
-          'Case_12_UN1078', 'Case_12_UN3161', 'Case_12_Autre140601', 'Case_12_Autre160504'
-        ].forEach(id => setCheck(id, document.getElementById(id).checked));
+      const cat = document.getElementById('Cat_Select').value;
+      if (cat) setCheck(cat, true);
+      const freq = document.getElementById('Freq_Select').value;
+      if (freq) setCheck(freq, true);
 
-        // Sélecteurs [7] et [8/9]
-        const cat = document.getElementById('Cat_Select').value;
-        if (cat) setCheck(cat, true);
-        const freq = document.getElementById('Freq_Select').value;
-        if (freq) setCheck(freq, true);
+      try { form.updateFieldAppearances(); } catch (_) {}
 
-        // Incrustation des signatures Opérateur et Détenteur dans le PDF
-        const sigOpData = getSignaturePngIfDrawn('sigOperateur');
-        const sigDetData = getSignaturePngIfDrawn('sigDetenteur');
-        const firstPage = pdfDoc.getPages()[0];
+      const firstPage = pdfDoc.getPages()[0];
+      const SEC4_BOXES = {
+        Case_Assemblage:  { x: 156.61, y: 629.47, w: 9.04, h: 9.03 },
+        Case_MiseService: { x: 156.61, y: 616.24, w: 9.04, h: 9.04 },
+        Case_Modif:       { x: 156.61, y: 602.64, w: 9.04, h: 9.03 },
+        Case_Maintenance: { x: 156.61, y: 589.03, w: 9.04, h: 9.03 },
+        Case_CtrlPerio:   { x: 329.73, y: 629.47, w: 9.04, h: 9.03 },
+        Case_CtrlNonPerio:{ x: 329.73, y: 616.24, w: 9.04, h: 9.04 },
+        Case_Demantel:    { x: 329.73, y: 602.64, w: 9.04, h: 9.03 },
+        Case_Autre:       { x: 329.73, y: 589.03, w: 9.04, h: 9.03 }
+      };
+      Object.entries(SEC4_BOXES).forEach(([id, box]) => {
+        if (!document.getElementById(id)?.checked) return;
+        const pad = 1.6, color = PDFLib.rgb(0.06, 0.25, 0.65);
+        firstPage.drawLine({ start: { x: box.x + pad, y: box.y + pad }, end: { x: box.x + box.w - pad, y: box.y + box.h - pad }, thickness: 1.5, color });
+        firstPage.drawLine({ start: { x: box.x + box.w - pad, y: box.y + pad }, end: { x: box.x + pad, y: box.y + box.h - pad }, thickness: 1.5, color });
+      });
 
-        if (sigOpData) {
-          const imgOp = await pdfDoc.embedPng(sigOpData);
-          // Zone basse Opérateur (au-dessus de la ligne de date, dans le cadre)
-          firstPage.drawImage(imgOp, { x: 132, y: 42, width: 115, height: 34 });
-        }
-        if (sigDetData) {
-          const imgDet = await pdfDoc.embedPng(sigDetData);
-          // Zone basse Détenteur
-          firstPage.drawImage(imgDet, { x: 350, y: 42, width: 115, height: 34 });
-        }
+      const sigOpData = getSignaturePngIfDrawn('sigOperateur');
+      const sigDetData = getSignaturePngIfDrawn('sigDetenteur');
+      if (sigOpData) firstPage.drawImage(await pdfDoc.embedPng(sigOpData), { x: 132, y: 42, width: 115, height: 34 });
+      if (sigDetData) firstPage.drawImage(await pdfDoc.embedPng(sigDetData), { x: 350, y: 42, width: 115, height: 34 });
 
       const outBytes = await pdfDoc.save();
-      const blob = new Blob([outBytes], { type: 'application/pdf' });
       const num = (document.getElementById('Fiche_no').value.trim() || 'rempli').replace(/[^a-zA-Z0-9_-]/g, '_');
-      const fileName = `CERFA_15497_${num}.pdf`;
-      return { blob, fileName };
+      return { blob: new Blob([outBytes], { type: 'application/pdf' }), fileName: `CERFA_15497_${num}.pdf` };
     }
 
     function downloadBlobStandard(blob, fileName) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+      a.href = url; a.download = fileName;
+      document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     }
 
     let pendingSharePayload = null;
-
     function openSaveFallbackModal(blob, fileName, reasonText) {
       pendingSharePayload = { blob, fileName };
-      const textEl = document.getElementById('saveModalText');
-      if (textEl && reasonText) textEl.textContent = reasonText;
+      document.getElementById('saveModalText').textContent = reasonText;
       document.getElementById('saveFallbackModal').style.display = 'flex';
     }
-
     function closeSaveFallbackModal() {
       document.getElementById('saveFallbackModal').style.display = 'none';
       pendingSharePayload = null;
     }
-
     document.getElementById('btnModalClose').addEventListener('click', closeSaveFallbackModal);
-    document.getElementById('saveFallbackModal').addEventListener('click', (e) => {
-      if (e.target.id === 'saveFallbackModal') closeSaveFallbackModal();
-    });
-
     document.getElementById('btnModalShare').addEventListener('click', async () => {
       if (!pendingSharePayload) return;
       const { blob, fileName } = pendingSharePayload;
       const pdfFile = new File([blob], fileName, { type: 'application/pdf' });
-
       if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
-        try {
-          await navigator.share({
-            title: fileName,
-            files: [pdfFile]
-          });
-          closeSaveFallbackModal();
-          return;
-        } catch (shareErr) {
-          if (shareErr && shareErr.name === 'AbortError') return;
-        }
+        try { await navigator.share({ title: fileName, files: [pdfFile] }); closeSaveFallbackModal(); return; } catch (_) {}
       }
-
-      // Dernier recours uniquement si le partage de fichiers n'est pas supporté par l'appareil
       downloadBlobStandard(blob, fileName);
       closeSaveFallbackModal();
     });
 
     document.getElementById('btnGenerate').addEventListener('click', async () => {
-      try {
-        const result = await buildCerfaPdfBlob();
-        if (!result) return;
-        const { blob, fileName } = result;
-
-        // Option 1 : boîte de dialogue "Enregistrer sous" (uniquement si disponible et non bloquée)
-        if (window.showSaveFilePicker) {
-          try {
-            const handle = await window.showSaveFilePicker({
-              suggestedName: fileName,
-              types: [{
-                description: 'Document PDF',
-                accept: { 'application/pdf': ['.pdf'] }
-              }]
-            });
-            const writable = await handle.createWritable();
-            await writable.write(blob);
-            await writable.close();
-            alert('✅ CERFA enregistré : ' + handle.name);
-            return;
-          } catch (pickerErr) {
-            if (pickerErr && pickerErr.name === 'AbortError') return;
-            openSaveFallbackModal(
-              blob,
-              fileName,
-              "Le choix de dossier a été bloqué ou n'est pas supporté ici. Utilise Partager pour enregistrer le PDF dans le dossier de ton choix."
-            );
-            return;
-          }
+      const result = await buildCerfaPdfBlob();
+      if (!result) return;
+      const { blob, fileName } = result;
+      if (window.showSaveFilePicker) {
+        try {
+          const handle = await window.showSaveFilePicker({ suggestedName: fileName, types: [{ description: 'Document PDF', accept: { 'application/pdf': ['.pdf'] } }] });
+          const writable = await handle.createWritable();
+          await writable.write(blob); await writable.close();
+          alert('✅ CERFA enregistré : ' + handle.name);
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
         }
-
-        // Remplacement du repli téléchargement silencieux par un bouton Partager clair
-        openSaveFallbackModal(
-          blob,
-          fileName,
-          "Ce navigateur ne permet pas de choisir un dossier directement. Appuie sur Partager pour enregistrer le PDF dans Fichiers, Drive ou une autre appli."
-        );
-      } catch (err) {
-        alert('Erreur lors de la génération du PDF : ' + err.message);
       }
+      openSaveFallbackModal(blob, fileName, "Appuie sur Partager pour enregistrer le PDF dans Fichiers, Drive ou une autre appli.");
     });
 
-    // 7b. Envoyer par mail (Partage natif PDF sur smartphone + repli mailto sur PC)
     document.getElementById('btnEmail').addEventListener('click', async () => {
-      try {
-        const result = await buildCerfaPdfBlob();
-        if (!result) return;
-        const { blob, fileName } = result;
-
-        const ficheNo = document.getElementById('Fiche_no').value.trim() || 'N/A';
-        const fluide = document.getElementById('Equipement_Fluide').value.trim() || '';
-        const operateur = document.getElementById('Sign_Operateur_Nom').value.trim() || '';
-        const subject = `CERFA 15497*04 - Fiche ${ficheNo}`;
-        const bodyText = [
-          'Bonjour,',
-          '',
-          `Veuillez trouver ci-joint la fiche d'intervention CERFA 15497*04 (n° ${ficheNo}).`,
-          fluide ? `Fluide : R-${fluide}` : '',
-          '',
-          'Cordialement,',
-          operateur
-        ].filter((line, idx, arr) => line !== '' || arr[idx - 1] !== '').join('\n');
-
-        const pdfFile = new File([blob], fileName, { type: 'application/pdf' });
-
-        // Smartphone / navigateurs compatibles : partage natif avec pièce jointe PDF
-        if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
-          try {
-            await navigator.share({
-              title: subject,
-              text: bodyText,
-              files: [pdfFile]
-            });
-            return;
-          } catch (shareErr) {
-            if (shareErr && shareErr.name === 'AbortError') return;
-            // Si erreur autre, on bascule sur le repli mailto
-          }
-        }
-
-        // Repli PC / navigateurs sans partage de fichiers : télécharge le PDF + ouvre le client mail
-        downloadBlobStandard(blob, fileName);
-        const mailtoUrl = `mailto:?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(bodyText)}`;
-        window.location.href = mailtoUrl;
-      } catch (err) {
-        alert("Erreur lors de la préparation de l'e-mail : " + err.message);
+      const result = await buildCerfaPdfBlob();
+      if (!result) return;
+      const { blob, fileName } = result;
+      const ficheNo = document.getElementById('Fiche_no').value.trim() || 'N/A';
+      const subject = `CERFA 15497*04 - Fiche ${ficheNo}`;
+      const pdfFile = new File([blob], fileName, { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+        try { await navigator.share({ title: subject, files: [pdfFile] }); return; } catch (_) {}
       }
+      downloadBlobStandard(blob, fileName);
+      window.location.href = `mailto:?subject=${encodeURIComponent(subject)}`;
     });
 
-    // 8. Calcul automatique du tonnage équivalent CO2 (Charge kg * PRG / 1000)
-    const GWP_TABLE = {
-      '22': 1810,
-      '32': 675,
-      '125': 3500,
-      '134A': 1430,
-      '404A': 3922,
-      '407A': 2107,
-      '407C': 1774,
-      '407F': 1824,
-      '410A': 2088,
-      '417A': 2346,
-      '422D': 2729,
-      '427A': 2138,
-      '438A': 2264,
-      '448A': 1387,
-      '449A': 1397,
-      '452A': 2140,
-      '454B': 466,
-      '507A': 3985,
-      '513A': 631,
-      '1234YF': 4,
-      '1234ZE': 7
-    };
-
-    function getPrgValue() {
-      const custom = parseFloat((document.getElementById('Custom_PRG').value || '').replace(',', '.'));
-      if (!isNaN(custom) && custom > 0) return { prg: custom, source: 'manuel' };
-      const rawFluid = (document.getElementById('Equipement_Fluide').value || '')
-        .toUpperCase()
-        .replace(/^R-?/, '')
-        .trim();
-      if (GWP_TABLE[rawFluid] !== undefined) {
-        return { prg: GWP_TABLE[rawFluid], source: 'table (' + rawFluid + ')' };
-      }
-      return { prg: null, source: null };
-    }
-
+    const GWP_TABLE = { '22':1810,'32':675,'125':3500,'134A':1430,'404A':3922,'407A':2107,'407C':1774,'407F':1824,'410A':2088,'417A':2346,'422D':2729,'427A':2138,'438A':2264,'448A':1387,'449A':1397,'452A':2140,'454B':466,'507A':3985,'513A':631,'1234YF':4,'1234ZE':7 };
     function updateTeqCO2() {
       const charge = parseFloat((document.getElementById('Equipement_Charge').value || '').replace(',', '.'));
-      const { prg, source } = getPrgValue();
+      const custom = parseFloat((document.getElementById('Custom_PRG').value || '').replace(',', '.'));
+      const fluid = (document.getElementById('Equipement_Fluide').value || '').toUpperCase().replace(/^R-?/, '').trim();
+      const prg = (!isNaN(custom) && custom > 0) ? custom : GWP_TABLE[fluid];
       const out = document.getElementById('Equipement_teqCO2');
       const hint = document.getElementById('prgHint');
-
-      if (!isNaN(charge) && charge > 0 && prg !== null) {
-        const teq = (charge * prg) / 1000;
-        out.value = teq.toFixed(2).replace('.', ',');
-        hint.textContent = `PRG ${prg} (${source}) × ${charge} kg / 1000`;
+      if (!isNaN(charge) && charge > 0 && prg) {
+        out.value = ((charge * prg) / 1000).toFixed(2).replace('.', ',');
+        hint.textContent = `PRG ${prg} × ${charge} kg / 1000`;
       } else {
         out.value = '';
-        hint.textContent = 'PRG utilisé : renseigne le fluide (ex. 410A, 32, 449A) et la charge, ou un PRG manuel';
+        hint.textContent = 'PRG utilisé : renseigne le fluide et la charge, ou un PRG manuel';
       }
     }
+    ['Equipement_Fluide', 'Equipement_Charge', 'Custom_PRG'].forEach(id => document.getElementById(id).addEventListener('input', updateTeqCO2));
 
-    document.getElementById('Equipement_Fluide').addEventListener('input', updateTeqCO2);
-    document.getElementById('Equipement_Charge').addEventListener('input', updateTeqCO2);
-    document.getElementById('Custom_PRG').addEventListener('input', updateTeqCO2);
-
-    // 9. Report automatique de [11] E - Conservé pour réutilisation (11_QE) vers B - Fluide recyclé (11_QB)
-    const qeInput = document.getElementById('11_QE');
-    const qbInput = document.getElementById('11_QB');
+    const qeInput = document.getElementById('11_QE'), qbInput = document.getElementById('11_QB');
     let qbManuallyEdited = false;
+    qbInput.addEventListener('input', () => { qbManuallyEdited = (qbInput.value.trim() !== '' && qbInput.value !== qeInput.value); });
+    qeInput.addEventListener('input', () => { if (!qbManuallyEdited) { qbInput.value = qeInput.value; updateTotals(); } });
+    updateBottlesSummary();
 
-    qbInput.addEventListener('input', () => {
-      qbManuallyEdited = (qbInput.value.trim() !== '' && qbInput.value !== qeInput.value);
-    });
-
-    function syncEToB() {
-      if (!qbManuallyEdited) {
-        qbInput.value = qeInput.value;
-        updateTotals();
-      }
-    }
-    qeInput.addEventListener('input', syncEToB);
-    syncEToB();
-
-    // 10. Canvas de signature tactile / souris
     const sigState = {};
     function initSignaturePad(canvasId, clearBtnId) {
-      const canvas = document.getElementById(canvasId);
-      const ctx = canvas.getContext('2d');
-      ctx.strokeStyle = '#111827';
-      ctx.lineWidth = 2.4;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      let drawing = false;
-      sigState[canvasId] = false;
-
-      function getPos(e) {
+      const canvas = document.getElementById(canvasId), ctx = canvas.getContext('2d');
+      ctx.strokeStyle = '#111827'; ctx.lineWidth = 2.4; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      let drawing = false; sigState[canvasId] = false;
+      const getPos = e => {
         const rect = canvas.getBoundingClientRect();
-        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-        return {
-          x: ((clientX - rect.left) / rect.width) * canvas.width,
-          y: ((clientY - rect.top) / rect.height) * canvas.height
-        };
-      }
-
-      function startDraw(e) {
-        e.preventDefault();
-        drawing = true;
-        sigState[canvasId] = true;
-        const p = getPos(e);
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-      }
-
-      function moveDraw(e) {
-        if (!drawing) return;
-        e.preventDefault();
-        const p = getPos(e);
-        ctx.lineTo(p.x, p.y);
-        ctx.stroke();
-      }
-
-      function endDraw() {
-        drawing = false;
-      }
-
-      canvas.addEventListener('pointerdown', startDraw);
-      canvas.addEventListener('pointermove', moveDraw);
-      canvas.addEventListener('pointerup', endDraw);
-      canvas.addEventListener('pointerleave', endDraw);
-      canvas.addEventListener('touchstart', startDraw, { passive: false });
-      canvas.addEventListener('touchmove', moveDraw, { passive: false });
-      canvas.addEventListener('touchend', endDraw);
-
-      document.getElementById(clearBtnId).addEventListener('click', () => {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-        sigState[canvasId] = false;
-      });
+        const cx = e.touches ? e.touches[0].clientX : e.clientX;
+        const cy = e.touches ? e.touches[0].clientY : e.clientY;
+        return { x: ((cx - rect.left) / rect.width) * canvas.width, y: ((cy - rect.top) / rect.height) * canvas.height };
+      };
+      canvas.addEventListener('pointerdown', e => { e.preventDefault(); drawing = true; sigState[canvasId] = true; const p = getPos(e); ctx.beginPath(); ctx.moveTo(p.x, p.y); });
+      canvas.addEventListener('pointermove', e => { if (!drawing) return; e.preventDefault(); const p = getPos(e); ctx.lineTo(p.x, p.y); ctx.stroke(); });
+      ['pointerup', 'pointerleave'].forEach(ev => canvas.addEventListener(ev, () => { drawing = false; }));
+      document.getElementById(clearBtnId).addEventListener('click', () => { ctx.clearRect(0, 0, canvas.width, canvas.height); sigState[canvasId] = false; });
     }
-
-    function getSignaturePngIfDrawn(canvasId) {
-      if (!sigState[canvasId]) return null;
-      return document.getElementById(canvasId).toDataURL('image/png');
-    }
-
+    function getSignaturePngIfDrawn(id) { return sigState[id] ? document.getElementById(id).toDataURL('image/png') : null; }
     initSignaturePad('sigOperateur', 'clearSigOp');
     initSignaturePad('sigDetenteur', 'clearSigDet');
 
-    // 11. Bouton d'installation PWA (Android) & rappel iOS
-    let deferredPrompt = null;
-    const btnInstall = document.getElementById('btnInstallApp');
-
-    window.addEventListener('beforeinstallprompt', (e) => {
-      e.preventDefault();
-      deferredPrompt = e;
-      if (btnInstall) btnInstall.style.display = 'inline-flex';
-    });
-
-    if (btnInstall) {
-      btnInstall.addEventListener('click', async () => {
-        if (!deferredPrompt) return;
-        deferredPrompt.prompt();
-        await deferredPrompt.userChoice;
-        deferredPrompt = null;
-        btnInstall.style.display = 'none';
-      });
-    }
-
-    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
-    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
-    if (isIos && !isStandalone) {
-      const hint = document.createElement('div');
-      hint.className = 'hint';
-      hint.style.color = '#fff';
-      hint.style.marginTop = '8px';
-      hint.textContent = "Sur iPhone : Partager puis Sur l'écran d'accueil pour installer l'appli.";
-      document.querySelector('header')?.appendChild(hint);
-    }
-
     if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
-      });
+      window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
     }
   </script>
 </body>
