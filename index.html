@@ -157,6 +157,7 @@
     <header>
       <h1>CERFA 15497*04 – Formulaire rapide</h1>
       <p>Remplissage automatisé du PDF officiel + scan code-barres bouteille + copier-coller Trackdéchets</p>
+      <button type="button" id="btnInstallApp" style="display:none; margin-top:10px; background:#fff; color:#1e429f;">Installer l'application</button>
     </header>
 
     <!-- CHARGEMENT DU PDF VIERGE -->
@@ -839,6 +840,37 @@
 
     initSignaturePad('sigOperateur', 'clearSigOp');
     initSignaturePad('sigDetenteur', 'clearSigDet');
+
+    // 11. Bouton d'installation PWA (Android) & rappel iOS
+    let deferredPrompt = null;
+    const btnInstall = document.getElementById('btnInstallApp');
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      if (btnInstall) btnInstall.style.display = 'inline-flex';
+    });
+
+    if (btnInstall) {
+      btnInstall.addEventListener('click', async () => {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        await deferredPrompt.userChoice;
+        deferredPrompt = null;
+        btnInstall.style.display = 'none';
+      });
+    }
+
+    const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone;
+    if (isIos && !isStandalone) {
+      const hint = document.createElement('div');
+      hint.className = 'hint';
+      hint.style.color = '#fff';
+      hint.style.marginTop = '8px';
+      hint.textContent = "Sur iPhone : Partager puis Sur l'écran d'accueil pour installer l'appli.";
+      document.querySelector('header')?.appendChild(hint);
+    }
 
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
