@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Banc de test API Trackdéchets (Sandbox)</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #f3f4f6; margin: 0; padding: 16px; color: #111827; }
+    .box { max-width: 780px; margin: 0 auto; background: #fff; border-radius: 10px; padding: 18px; box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+    label { display: block; font-size: .85rem; font-weight: 600; margin-top: 10px; }
+    input, select, textarea { width: 100%; padding: 9px; border: 1px solid #d1d5db; border-radius: 6px; margin-top: 4px; font-family: inherit; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    button { border: 0; border-radius: 6px; padding: 10px 14px; font-weight: 600; cursor: pointer; background: #1a56db; color: #fff; }
+    button.sec { background: #374151; }
+    pre { background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8px; overflow: auto; max-height: 360px; font-size: .82rem; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>Test API Trackdéchets (isolé)</h1>
+    <p>Aucune modification de <code>index.html</code> ni du cache <code>sw.js</code>.</p>
+
+    <label>Environnement</label>
+    <select id="envUrl">
+      <option value="https://api.sandbox.trackdechets.beta.gouv.fr/graphql">Sandbox (recommandé pour tests)</option>
+      <option value="https://api.trackdechets.beta.gouv.fr/graphql">Production (prudence)</option>
+    </select>
+
+    <label>Jeton Bearer (non enregistré sur disque)</label>
+    <input type="password" id="token" placeholder="Colle ton token ici">
+
+    <label>Requête ou mutation GraphQL</label>
+    <textarea id="query" rows="8">query MeTest {
+  me {
+    id
+    email
+    companies {
+      name
+      siret
+    }
+  }
+}</textarea>
+
+    <div class="row">
+      <button type="button" id="btnRunMe">Tester me &amp; SIRET</button>
+      <button type="button" class="sec" id="btnRunCustom">Envoyer la requête</button>
+    </div>
+
+    <label>Réponse API</label>
+    <pre id="output">En attente d'un test…</pre>
+  </div>
+
+  <script>
+    const output = document.getElementById('output');
+    async function runGraphQL(query) {
+      const url = document.getElementById('envUrl').value;
+      const token = document.getElementById('token').value.trim();
+      if (!token) return (output.textContent = 'Renseigne un jeton Bearer.');
+      output.textContent = 'Appel en cours…';
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + token
+          },
+          body: JSON.stringify({ query })
+        });
+        const data = await res.json();
+        output.textContent = JSON.stringify(data, null, 2);
+      } catch (err) {
+        output.textContent = 'Erreur réseau / CORS : ' + err.message;
+      }
+    }
+
+    document.getElementById('btnRunMe').addEventListener('click', () => {
+      const q = `query MeTest { me { id email companies { name siret } } }`;
+      document.getElementById('query').value = q;
+      runGraphQL(q);
+    });
+    document.getElementById('btnRunCustom').addEventListener('click', () => {
+      runGraphQL(document.getElementById('query').value);
+    });
+  </script>
+</body>
+</html>
