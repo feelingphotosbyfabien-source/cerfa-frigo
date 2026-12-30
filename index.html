@@ -703,6 +703,19 @@
         firstPage.drawLine({ start: { x: box.x + pad, y: box.y + pad }, end: { x: box.x + box.w - pad, y: box.y + box.h - pad }, thickness: 1.5, color });
         firstPage.drawLine({ start: { x: box.x + box.w - pad, y: box.y + pad }, end: { x: box.x + pad, y: box.y + box.h - pad }, thickness: 1.5, color });
       });
+      const SYS_PERM_BOXES = {
+        Case_SysPerm_Oui: { x: 356, y: 538, r: 3.2 },
+        Case_SysPerm_Non: { x: 454, y: 538, r: 3.2 }
+      };
+      Object.entries(SYS_PERM_BOXES).forEach(([id, box]) => {
+        if (!document.getElementById(id)?.checked) return;
+        firstPage.drawCircle({
+          x: box.x,
+          y: box.y,
+          size: box.r,
+          color: PDFLib.rgb(0.06, 0.25, 0.65)
+        });
+      });
 
       const sigOpData = getSignaturePngIfDrawn('sigOperateur');
       const sigDetData = getSignaturePngIfDrawn('sigDetenteur');
