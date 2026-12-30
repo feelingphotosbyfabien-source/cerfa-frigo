@@ -265,6 +265,13 @@
           <input type="date" id="Controle_Date">
         </div>
       </div>
+      <div style="margin-top:10px;">
+        <label>Présence d'un système permanent de détection de fuites</label>
+        <div style="display:flex; gap:18px; margin-top:4px;">
+          <label class="chk-item"><input type="checkbox" id="Case_SysPerm_Oui"> Oui</label>
+          <label class="chk-item"><input type="checkbox" id="Case_SysPerm_Non"> Non</label>
+        </div>
+      </div>
       <div style="margin-top:10px;" class="grid">
         <div>
           <label>Catégorie / Quantité [7]</label>
@@ -435,11 +442,11 @@
         </div>
         <div>
           <label>Opérateur – Date</label>
-          <input type="text" id="Sign_Operateur_Date" placeholder="Ex: 28/12/2026">
+          <input type="text" id="Sign_Operateur_Date" placeholder="Ex: 30/12/2026">
         </div>
         <div>
           <label>Détenteur – Date</label>
-          <input type="text" id="Sign_Detenteur_Date" placeholder="Ex: 28/12/2026">
+          <input type="text" id="Sign_Detenteur_Date" placeholder="Ex: 30/12/2026">
         </div>
       </div>
 
@@ -502,6 +509,11 @@
       document.getElementById('11_QDE').value = recup > 0 ? recup.toFixed(2).replace('.', ',') : '';
     }
     document.querySelectorAll('.calc-charge, .calc-recup').forEach(el => el.addEventListener('input', updateTotals));
+
+    const sysOui = document.getElementById('Case_SysPerm_Oui');
+    const sysNon = document.getElementById('Case_SysPerm_Non');
+    sysOui.addEventListener('change', () => { if (sysOui.checked) sysNon.checked = false; });
+    sysNon.addEventListener('change', () => { if (sysNon.checked) sysOui.checked = false; });
 
     const DB_NAME = 'cerfa_15497_db';
     const STORE_NAME = 'templates';
@@ -672,6 +684,7 @@
       [
         'Case_Assemblage', 'Case_MiseService', 'Case_Modif', 'Case_Maintenance',
         'Case_CtrlPerio', 'Case_CtrlNonPerio', 'Case_Demantel', 'Case_Autre',
+        'Case_SysPerm_Oui', 'Case_SysPerm_Non',
         'Case_Fuite_Oui', 'Case_Fuite_Non',
         'Case_Rep_Fuite1_realisee', 'Case_Rep_Fuite1_AFaire',
         'Case_Rep_Fuite2_realisee', 'Case_Rep_Fuite2_AFaire',
@@ -703,19 +716,22 @@
         firstPage.drawLine({ start: { x: box.x + pad, y: box.y + pad }, end: { x: box.x + box.w - pad, y: box.y + box.h - pad }, thickness: 1.5, color });
         firstPage.drawLine({ start: { x: box.x + box.w - pad, y: box.y + pad }, end: { x: box.x + pad, y: box.y + box.h - pad }, thickness: 1.5, color });
       });
-      const SYS_PERM_BOXES = {
-        Case_SysPerm_Oui: { x: 356, y: 538, r: 3.2 },
-        Case_SysPerm_Non: { x: 454, y: 538, r: 3.2 }
-      };
-      Object.entries(SYS_PERM_BOXES).forEach(([id, box]) => {
-        if (!document.getElementById(id)?.checked) return;
-        firstPage.drawCircle({
-          x: box.x,
-          y: box.y,
-          size: box.r,
-          color: PDFLib.rgb(0.06, 0.25, 0.65)
+
+      try {
+        const SYS_PERM_BOXES = {
+          Case_SysPerm_Oui: { x: 356, y: 538, r: 3.2 },
+          Case_SysPerm_Non: { x: 454, y: 538, r: 3.2 }
+        };
+        Object.entries(SYS_PERM_BOXES).forEach(([id, box]) => {
+          if (!document.getElementById(id)?.checked) return;
+          firstPage.drawCircle({
+            x: box.x,
+            y: box.y,
+            size: box.r,
+            color: PDFLib.rgb(0.06, 0.25, 0.65)
+          });
         });
-      });
+      } catch (_) {}
 
       const sigOpData = getSignaturePngIfDrawn('sigOperateur');
       const sigDetData = getSignaturePngIfDrawn('sigDetenteur');
