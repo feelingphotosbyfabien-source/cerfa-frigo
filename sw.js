@@ -1,4 +1,4 @@
-const CACHE_NAME = 'cerfa-15497-v21';
+const CACHE_NAME = 'cerfa-15497-v22';
 const FILES_TO_CACHE = [
   './',
   './index.html',
